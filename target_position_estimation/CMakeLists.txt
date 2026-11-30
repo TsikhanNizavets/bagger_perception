@@ -16,6 +16,7 @@ find_package(OpenCV REQUIRED)
 find_package(PCL REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(pcl_conversions)
 
 # uncomment the following section in order to fill in
 # further dependencies manually.
@@ -32,6 +33,7 @@ target_link_libraries(target_position_estimation PUBLIC
   ${OpenCV_LIBS}
   ${PCL_LIBRARIES}
   ${geometry_msgs_TARGETS}
+  ${pcl_conversions_TARGETS}
   tf2_ros::tf2_ros
   cv_bridge::cv_bridge
   rclcpp::rclcpp

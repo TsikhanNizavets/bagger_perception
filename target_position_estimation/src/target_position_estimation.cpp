@@ -12,6 +12,7 @@
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/visualization/pcl_visualizer.h>
+#include <pcl_conversions/pcl_conversions/pcl_conversions.h>
 #include <vtkObject.h>
 
 #include <cv_bridge/cv_bridge.hpp>
@@ -22,7 +23,7 @@
 #include <tf2_ros/transform_broadcaster.hpp>
 
 #include "bagger_interfaces/msg/target_transform_array.hpp"
-#include "bagger_interfaces/msg/masked_depth_array.hpp"
+#include "bagger_interfaces/msg/masked_point_cloud_array.hpp"
 
 
 class TargetPositionEstimation : public rclcpp::Node
@@ -32,19 +33,19 @@ public:
     {
         show_point_cloud = this->declare_parameter<bool>("show_point_cloud", false);
 
-        masked_depth_array_sub = create_subscription<bagger_interfaces::msg::MaskedDepthArray>(
-            "/target_detection/masked_depth_array",
+        masked_depth_array_sub = create_subscription<bagger_interfaces::msg::MaskedPointCloudArray>(
+            "/target_detection/masked_point_cloud_array",
             10,
             std::bind(
-                &TargetPositionEstimation::masked_depth_array_callback,
+                &TargetPositionEstimation::masked_point_cloud_array_callback,
                 this,
                 std::placeholders::_1));
 
-        camera_info_sub = create_subscription<sensor_msgs::msg::CameraInfo>(
-            "/rqbd_camera/camera_info",
-            10,
-            [this](sensor_msgs::msg::CameraInfo::ConstSharedPtr msg) {camera_info = msg;}
-        );
+        // camera_info_sub = create_subscription<sensor_msgs::msg::CameraInfo>(
+        //     "/rqbd_camera/camera_info",
+        //     10,
+        //     [this](sensor_msgs::msg::CameraInfo::ConstSharedPtr msg) {camera_info = msg;}
+        // );
 
         detected_targets_pub = create_publisher<bagger_interfaces::msg::TargetTransformArray>(
             "/target_position_estimation/target_transform_array",
@@ -77,7 +78,7 @@ private:
     bool show_point_cloud = false;
     sensor_msgs::msg::CameraInfo::ConstSharedPtr camera_info;
 
-    rclcpp::Subscription<bagger_interfaces::msg::MaskedDepthArray>::SharedPtr masked_depth_array_sub;
+    rclcpp::Subscription<bagger_interfaces::msg::MaskedPointCloudArray>::SharedPtr masked_depth_array_sub;
     rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr camera_info_sub;
 
     rclcpp::Publisher<bagger_interfaces::msg::TargetTransformArray>::SharedPtr detected_targets_pub;
@@ -88,7 +89,7 @@ private:
     
     rclcpp::TimerBase::SharedPtr viewer_timer;
 
-    void masked_depth_array_callback(const bagger_interfaces::msg::MaskedDepthArray& msg)
+    void masked_point_cloud_array_callback(const bagger_interfaces::msg::MaskedPointCloudArray& msg)
     {
         if (!camera_info)
         {
@@ -110,12 +111,15 @@ private:
 
         bagger_interfaces::msg::TargetTransformArray targets_msg;
 
-        for (std::vector<sensor_msgs::msg::Image>::const_iterator it = msg.masked_depth.begin(); it != msg.masked_depth.end(); ++it)
+        for (std::vector<sensor_msgs::msg::PointCloud2>::const_iterator it = msg.masked_point_cloud.begin(); it != msg.masked_point_cloud.end(); ++it)
         {
-            cv_bridge::CvImagePtr depth_ptr = cv_bridge::toCvCopy(*it, "32FC1");
-            cloud = depth_to_cloud(depth_ptr->image, *camera_info);
+            // cv_bridge::CvImagePtr depth_ptr = cv_bridge::toCvCopy(*it, "32FC1");
+            // cloud = depth_to_cloud(depth_ptr->image, *camera_info);
 
-            filter.setInputCloud(cloud);
+            pcl::PointCloud<pcl::PointXYZ>::Ptr point_cloud;
+            pcl::fromROSMsg(*it, *point_cloud);
+
+            filter.setInputCloud(point_cloud);
             filter.filter(*filtered_cloud);
 
             Eigen::Vector4f center;
@@ -128,7 +132,7 @@ private:
             geometry_msgs::msg::TransformStamped target;
 
             target.header = it->header;
-            target.child_frame_id = "target_" + std::to_string(it - msg.masked_depth.begin());
+            target.child_frame_id = "target_" + std::to_string(it - msg.masked_point_cloud.begin());
             target.transform.translation.x = center[0];
             target.transform.translation.y = center[1];
             target.transform.translation.z = center[2];
@@ -141,7 +145,7 @@ private:
             centroid.y = center[1];
             centroid.z = center[2];
 
-            std::string marker_id = "centroid_" + std::to_string(it - msg.masked_depth.begin());
+            std::string marker_id = "centroid_" + std::to_string(it - msg.masked_point_cloud.begin());
 
             targets_msg.target.push_back(std::move(target));
 
@@ -174,39 +178,39 @@ private:
         }
     }
 
-    pcl::PointCloud<pcl::PointXYZ>::Ptr depth_to_cloud(
-        const cv::Mat& depth,
-        const sensor_msgs::msg::CameraInfo& camera_info)
-    {
-        pcl::PointCloud<pcl::PointXYZ>::Ptr cloud (new pcl::PointCloud<pcl::PointXYZ>);
+    // pcl::PointCloud<pcl::PointXYZ>::Ptr depth_to_cloud(
+    //     const cv::Mat& depth,
+    //     const sensor_msgs::msg::CameraInfo& camera_info)
+    // {
+    //     pcl::PointCloud<pcl::PointXYZ>::Ptr cloud (new pcl::PointCloud<pcl::PointXYZ>);
 
-        const double fx = camera_info.k[0];
-        const double fy = camera_info.k[4];
-        const double cx = camera_info.k[2];
-        const double cy = camera_info.k[5];
+    //     const double fx = camera_info.k[0];
+    //     const double fy = camera_info.k[4];
+    //     const double cx = camera_info.k[2];
+    //     const double cy = camera_info.k[5];
 
-        for (int v = 0; v < depth.rows; ++v)
-        {
-            for (int u = 0; u < depth.cols; ++u)
-            {
-                const float z = depth.at<float>(v, u);
+    //     for (int v = 0; v < depth.rows; ++v)
+    //     {
+    //         for (int u = 0; u < depth.cols; ++u)
+    //         {
+    //             const float z = depth.at<float>(v, u);
 
-                if (!std::isfinite(z) || z <= 0.0f)
-                {
-                    continue;
-                }
+    //             if (!std::isfinite(z) || z <= 0.0f)
+    //             {
+    //                 continue;
+    //             }
 
-                pcl::PointXYZ point;
-                point.x = (u - cx) * z / fx;
-                point.y = (v - cy) * z / fy;
-                point.z = z;
+    //             pcl::PointXYZ point;
+    //             point.x = (u - cx) * z / fx;
+    //             point.y = (v - cy) * z / fy;
+    //             point.z = z;
 
-                cloud->push_back(point);
-            }
-        }
+    //             cloud->push_back(point);
+    //         }
+    //     }
 
-        return cloud;
-    }        
+    //     return cloud;
+    // }        
 };
 
 int main(int argc, char * argv[])
